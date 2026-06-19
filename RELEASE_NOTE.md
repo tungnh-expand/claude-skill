@@ -1,3 +1,31 @@
+# Release Note — v1.3.0
+
+**Ngày phát hành:** 2026-06-19
+
+## Tổng quan
+
+Thêm 3 check mới vào quy trình pre-PR dựa trên các issue bị lọt qua AI trong PR#294: thiếu newline cuối file, sai prefix tên branch (`feat/` → `feature/`), thiếu ticket URL trong mô tả PR.
+
+---
+
+## Thay đổi
+
+### `/convention-check` — Thêm Rule 6 (EOF newline)
+
+- **Rule mới:** flag thiếu newline cuối file khi diff của PR chính là nguyên nhân — tức là hunk cuối file có marker `\ No newline at end of file`
+- Áp dụng cho: file mới tạo hoàn toàn, hoặc code sửa ở cuối class/file; không flag nếu author chỉ sửa giữa file
+- **Severity:** 要修正 — gây diff noise và vi phạm POSIX
+- Cập nhật tiêu đề từ "five rules" → "six rules"
+- Bổ sung Rule 6 vào bảng Severity (mục 要修正)
+
+### `/pre-pr-review` — Thêm branch name check
+
+- **Step 1a (mới):** validate tên branch hiện tại — flag 要修正 nếu bắt đầu bằng `feat/`, phải dùng `feature/`
+- Cập nhật reference "Rules 1–5" → "Rules 1–6" (2 chỗ)
+- Bổ sung category labels: JP `ブランチ名` `改行` / VN `Tên nhánh` `Cuối file`
+
+---
+
 # Release Note — v1.2.0
 
 **Ngày phát hành:** 2026-06-09

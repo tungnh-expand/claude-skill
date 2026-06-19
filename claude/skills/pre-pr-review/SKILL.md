@@ -7,7 +7,7 @@ description: Unified pre-PR quality gate. Orchestrates commit-check + convention
 
 **MANDATORY: Before doing anything, read these three files in full:**
 1. `.claude/skills/commit-check/SKILL.md` — commit message rules
-2. `.claude/skills/convention-check/SKILL.md` — Dart code convention rules (Rules 1–5)
+2. `.claude/skills/convention-check/SKILL.md` — Dart code convention rules (Rules 1–6)
 3. This file — orchestration workflow and report template
 
 **Never generate the report from memory.**
@@ -17,6 +17,20 @@ description: Unified pre-PR quality gate. Orchestrates commit-check + convention
 ---
 
 ## Step 1 — Determine the base branch
+
+### 1a — Validate the current branch name
+
+```bash
+git rev-parse --abbrev-ref HEAD
+```
+
+**Flag as 要修正** if the branch name starts with `feat/` — the correct prefix is `feature/`.
+
+Example: `feat/TTP_VN-1417` → must be renamed to `feature/TTP_VN-1417`.
+
+Other prefixes (`fix/`, `hotfix/`, `bugfix/`, `refactor/`, `chore/`, `docs/`, `test/`, `release/`) are acceptable.
+
+### 1b — Get the base branch
 
 If the user did not specify a target branch, ask:
 > "このブランチの派生元ブランチは何ですか？（例: develop）"
@@ -55,7 +69,7 @@ git diff $(git merge-base HEAD <target-branch>) --name-only
 
 Apply the **commit-check rules** from `.claude/skills/commit-check/SKILL.md` to all commits.
 
-Apply the **convention-check rules** (Rules 1–5) from `.claude/skills/convention-check/SKILL.md` to all changed files. Skip generated files as defined in that skill.
+Apply the **convention-check rules** (Rules 1–6) from `.claude/skills/convention-check/SKILL.md` to all changed files. Skip generated files as defined in that skill.
 
 Check all rules simultaneously against the diff. For each violation record:
 - File path and line number
@@ -157,7 +171,7 @@ When in doubt, prefer 検討 over 要修正. The author knows the codebase.
 - [ ] flutter build ios --simulator → OK / NG / 未実行
 ```
 
-カテゴリ: `命名` `コメント` `略語` `識別子` `コミット` `テスト` `ドキュメント`
+カテゴリ: `命名` `コメント` `略語` `識別子` `コミット` `テスト` `ドキュメント` `ブランチ名` `改行`
 
 ---
 
@@ -198,7 +212,7 @@ When in doubt, prefer 検討 over 要修正. The author knows the codebase.
 - [ ] flutter build ios --simulator → OK / NG / Chưa chạy
 ```
 
-Category labels: `Đặt tên` `Comment` `Viết tắt` `Định danh` `Commit` `Tài liệu`
+Category labels: `Đặt tên` `Comment` `Viết tắt` `Định danh` `Commit` `Tài liệu` `Tên nhánh` `Cuối file`
 
 ---
 
