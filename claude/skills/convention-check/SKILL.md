@@ -5,7 +5,7 @@ description: Audits Dart/Flutter code changes against the team's coding conventi
 
 # Convention Check (Flutter/Dart — Code)
 
-Audits code changes against the team's five Dart coding conventions and produces a prioritized, actionable report.
+Audits code changes against the team's six Dart coding conventions and produces a prioritized, actionable report.
 
 > For commit message checks, use `/commit-check` instead.
 
@@ -42,9 +42,9 @@ If the diff is dominated by generated files, mention this and focus on the hand-
 
 ---
 
-## The five rules
+## The six rules
 
-Evaluate all five rules. Collect **all** violations before writing the report.
+Evaluate all six rules. Collect **all** violations before writing the report.
 
 ---
 
@@ -204,13 +204,33 @@ final authStateProvider = StateNotifierProvider<AuthController, AuthState>(
 
 ---
 
+### Rule 6 — No missing newline at end of file (for new or modified endings)
+
+**When to flag:** only when the current PR's diff is responsible for the missing newline — that is, when a diff hunk ends with the git marker:
+
+```
+\ No newline at end of file
+```
+
+This naturally covers two cases:
+- A **newly created file** (all lines are `+`) that has no trailing newline.
+- **Existing code modified at the end of a class/file** — the last line of the file appears in the diff and has no trailing newline.
+
+**Do NOT flag** a file where the author only changed the middle — if the last line is not part of any `+` hunk in the diff, the marker will not appear and it is out of scope for this PR.
+
+**Severity:** 要修正 — causes spurious diff noise in future changes and breaks POSIX tools.
+
+**Fix:** add one newline character at the very end of the file.
+
+---
+
 ## Severity
 
 Two levels — consistent with `pre-pr-review`:
 
 | Level | Examples |
 |---|---|
-| **要修正 (Must fix)** | Wrong casing, PascalCase file name, dead commented-out code, `HTTPClient`-style acronym, undocumented public class/service/utility in `lib/services/` or `lib/utils/` |
+| **要修正 (Must fix)** | Wrong casing, PascalCase file name, dead commented-out code, `HTTPClient`-style acronym, undocumented public class/service/utility in `lib/services/` or `lib/utils/`, missing EOF newline (`\ No newline at end of file`) |
 | **検討 (Consider)** | Borderline abbreviations (`auth`, `config`, `ctx`), names that could be improved, missing doc on a screen-specific non-obvious method, doc comment that restates the name |
 
 When in doubt, prefer **検討** over **要修正**.
