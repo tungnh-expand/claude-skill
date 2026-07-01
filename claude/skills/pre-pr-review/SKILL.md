@@ -80,6 +80,225 @@ Check all rules simultaneously against the diff. For each violation record:
 
 ---
 
+## Step 3b — Unit Test Conventions (test files only)
+
+Apply only when the diff includes `*_test.dart` files. Skip entirely if no test files were changed.
+
+Apply only to `+` lines (added/modified). Do not flag unchanged test code.
+
+---
+
+### Rule T0 — Test file placement (要修正)
+
+New `*_test.dart` files must be placed under `test/` mirroring the exact directory structure of `lib/`. A test file created anywhere else (e.g., inside `lib/`) must be flagged.
+
+| Source file | Required test path |
+|---|---|
+| `lib/utils/app_util.dart` | `test/utils/app_util_test.dart` |
+| `lib/screens/login/login_controller.dart` | `test/screens/login/login_controller_test.dart` |
+
+---
+
+### Rule T1 — AAA structure and blank lines (検討)
+
+Every `test()` must follow the **Arrange → Act → Assert** pattern. Each section must be separated by a blank line. The Act→Assert blank line is required even when Arrange is absent.
+
+```dart
+// Good: full 3-section pattern
+test('masks all but the last 3 digits when input has 10 digits', () {
+  const input = '1234567890';
+
+  final actual = maskString(input);
+
+  const expected = '*******890';
+  expect(actual, expected);
+});
+
+// Good: no Arrange — blank line between Act and Assert still required
+test('returns true when email format is valid', () {
+  final actual = EmailValidator.isValid('user@example.com');
+
+  expect(actual, isTrue);
+});
+
+// Bad: missing blank line between Act and Assert
+test('...', () {
+  final actual = maskString('1234567890');
+  const expected = '*******890';
+  expect(actual, expected);
+});
+```
+
+---
+
+### Rule T2 — Test naming: condition + outcome (検討)
+
+Every `test()` description must include both a **condition** ("when …") and an **outcome**. Neither part may be omitted. Typical order is verb-first: `<outcome> when <condition>`.
+
+**Exception tests** — outcome must start with `throws`:
+```dart
+test('throws ArgumentError when input is null', () { ... });
+```
+
+**Parent group carries the condition** — child `test()` only states the outcome:
+```dart
+// Good: condition in group, outcome only in test
+group('UserService', () {
+  group('when user is inactive', () {
+    test('throws InactiveUserException', () { ... });
+    test('does not update the balance', () { ... });
+  });
+});
+```
+
+```dart
+// Bad: missing condition
+test('throws E014', () { ... });
+
+// Bad: condition repeated inside test name
+group('UserService', () {
+  group('when user is inactive', () {
+    test('when user is inactive, throws InactiveUserException', () { ... });
+  });
+});
+
+// Good
+test('throws E014 when amounts list is empty', () { ... });
+```
+
+---
+
+### Rule T3 — Outermost group name (検討)
+
+The **outermost `group()`** must use the exact exported name of the class or function under test. Descriptive labels are not allowed at this level.
+
+Nested groups (second level and below) may use scenario descriptions (`'edge cases'`, `'when user is inactive'`, etc.).
+
+```dart
+// Bad: descriptive label at outermost level
+group('masking utility tests', () { ... });
+
+// Good
+group('maskString', () { ... });
+group('UserRepository', () { ... });
+```
+
+---
+
+### Rule T4 — Nested group threshold (検討)
+
+A nested `group()` that contains only one `test()` must be removed — move the `test()` up one level.
+
+```dart
+// Bad: nested group with only 1 test
+group('maskString', () {
+  group('edge cases', () {
+    test('returns empty string when input is empty', () { ... });
+  });
+});
+
+// Good: test moved up
+group('maskString', () {
+  test('returns empty string when input is empty', () { ... });
+});
+```
+
+---
+
+### Rule T5 — One assertion per test (要修正)
+
+Each `test()` must contain at most one assertion — either one `expect()` call or one `verify()` call. Do not mix them in the same test. Split into separate tests if more than one check is needed.
+
+```dart
+// Bad: two assertions in one test
+test('verifies success case', () async {
+  final result = await processPayment(params);
+  expect(result.length, 1);
+  expect(result.status, PaymentStatus.success);
+});
+
+// Good: split into two tests — each verifies one thing
+test('returns 1 record when processing succeeds', () async {
+  final actual = (await processPayment(params)).length;
+
+  const expected = 1;
+  expect(actual, expected);
+});
+
+test('returns SUCCESS status when processing succeeds', () async {
+  final actual = (await processPayment(params)).status;
+
+  const expected = PaymentStatus.success;
+  expect(actual, expected);
+});
+```
+
+---
+
+### Rule T6 — actual / expected variable names (検討)
+
+- The result of Act must be stored in a variable named `actual`. Do not use `result`, `output`, `ret`, etc.
+- The expected value must be stored in `expected`. Do not pass literals directly to `expect()`.
+- Do not access properties inside `expect()` — extract the value in Act.
+- Exception: dedicated matchers (`isNull`, `isTrue`, `isEmpty`, etc.) do not need an `expected` variable.
+
+```dart
+// Bad: property access inside expect — extract in Act instead
+final actual = await fetchUser('123');
+expect(actual.name, 'John');
+
+// Bad: literal passed directly to expect — use expected variable
+final actual = maskString('1234567890');
+expect(actual, '*******890');
+
+// Good
+final actual = (await fetchUser('123')).name;
+
+const expected = 'John';
+expect(actual, expected);
+```
+
+---
+
+### Rule T7 — Mock tearDown and verify placement (検討)
+
+**tearDown:** When mock objects are **shared** across tests (declared at group level and **not** recreated in every `setUp()`), a `tearDown()` calling `reset()` must exist to clear stubs and call history between tests.
+
+No `tearDown()` is needed if `setUp()` assigns a brand-new mock instance each time — the fresh object already has a clean slate.
+
+**verify placement:** `verify()` calls must be inside the `test()` that cares about them — never inside `tearDown()`.
+
+```dart
+// Bad: shared instance, no tearDown — stubs from one test leak into the next
+final mockRepository = MockUserRepository();
+
+setUp(() {
+  when(() => mockRepository.fetchUser(any())).thenAnswer((_) async => testUser);
+});
+// no tearDown → stub state accumulates across tests
+
+// Good: add tearDown when mock is shared
+final mockRepository = MockUserRepository();
+
+setUp(() {
+  when(() => mockRepository.fetchUser(any())).thenAnswer((_) async => testUser);
+});
+
+tearDown(() {
+  reset(mockRepository);
+});
+
+// Preferred: recreate in setUp — no tearDown needed
+late MockUserRepository mockRepository;
+
+setUp(() {
+  mockRepository = MockUserRepository();
+  when(() => mockRepository.fetchUser(any())).thenAnswer((_) async => testUser);
+});
+```
+
+---
+
 ## Step 4 — Flutter verification
 
 Run each command and record the result:
@@ -171,7 +390,7 @@ When in doubt, prefer 検討 over 要修正. The author knows the codebase.
 - [ ] flutter build ios --simulator → OK / NG / 未実行
 ```
 
-カテゴリ: `命名` `コメント` `略語` `識別子` `コミット` `テスト` `ドキュメント` `ブランチ名` `改行`
+カテゴリ: `命名` `コメント` `略語` `識別子` `コミット` `テスト規約` `ドキュメント` `ブランチ名` `改行`
 
 ---
 
@@ -212,7 +431,7 @@ When in doubt, prefer 検討 over 要修正. The author knows the codebase.
 - [ ] flutter build ios --simulator → OK / NG / Chưa chạy
 ```
 
-Category labels: `Đặt tên` `Comment` `Viết tắt` `Định danh` `Commit` `Tài liệu` `Tên nhánh` `Cuối file`
+Category labels: `Đặt tên` `Comment` `Viết tắt` `Định danh` `Commit` `Quy ước test` `Tài liệu` `Tên nhánh` `Cuối file`
 
 ---
 
