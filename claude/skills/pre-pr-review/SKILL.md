@@ -5,10 +5,11 @@ description: Unified pre-PR quality gate. Orchestrates commit-check + convention
 
 # Pre-PR Review (Flutter / mobile ttp)
 
-**MANDATORY: Before doing anything, read these three files in full:**
+**MANDATORY: Before doing anything, read these files in full:**
 1. `.claude/skills/commit-check/SKILL.md` — commit message rules
-2. `.claude/skills/convention-check/SKILL.md` — Dart code convention rules (Rules 1–6)
+2. `.claude/skills/convention-check/SKILL.md` — Dart code convention rules (Rules 1–8)
 3. This file — orchestration workflow and report template
+4. `.claude/skills/pre-pr-review/design-review-checklist.md` — **only if the user provides a design document or spec**
 
 **Never generate the report from memory.**
 
@@ -32,15 +33,26 @@ Other prefixes (`fix/`, `hotfix/`, `bugfix/`, `refactor/`, `chore/`, `docs/`, `t
 
 ### 1b — Get the base branch
 
-If the user did not specify a target branch, ask:
-> "このブランチの派生元ブランチは何ですか？（例: develop）"
+If the user specified a target branch directly (e.g. `/pre-pr-review develop-202606` or "base branch là develop"), use it immediately — do not ask.
 
-Then get the commit list:
+If the user did not specify a target branch, **auto-detect** by running:
+
+```bash
+git branch -r | grep -E "origin/(main|master|develop)" | sed 's/origin\///'
+```
+
+**Decision logic:**
+- Exactly one candidate found → use it as the default, confirm with the user before proceeding:
+  > "Base branch を `<candidate>` として進めます。別のブランチを使う場合は教えてください。"
+- Multiple candidates found → list them and ask the user to choose:
+  > "派生元ブランチを選んでください: `main` / `develop` / ..."
+- No candidate found → ask the user directly:
+  > "派生元ブランチ名を教えてください。（例: develop-202606, main）"
+
+Then get the commit list and show it before proceeding:
 ```bash
 git log $(git merge-base HEAD <target-branch>)..HEAD --oneline
 ```
-
-Show the commit list to the user before proceeding.
 
 **If a PR number is given instead:**
 ```bash
@@ -50,18 +62,24 @@ git diff <merge-commit>^1 <merge-commit>
 
 ---
 
-## Step 2 — Get the full diff
+## Step 2 — Get the full diff and read changed files
 
 ```bash
+# List changed files
+git diff $(git merge-base HEAD <target-branch>) --name-only
+
+# Full diff for analysis
 git diff $(git merge-base HEAD <target-branch>)
 ```
 
-Only flag lines starting with `+` (additions/modifications). Context lines and `-` removals are out of scope.
+**Reading scope:**
+- Read the **full content** of every changed file — not just the diff hunks
+- Do **not** grep across the whole project
+- Do **not** check `ios/` or `android/` directories unless the user explicitly requests it
+- Lines starting with `+` → eligible for 要修正 or 検討
+- Lines NOT starting with `+` (existing code) → **検討 only**, never 要修正
 
-Get the file list too:
-```bash
-git diff $(git merge-base HEAD <target-branch>) --name-only
-```
+Only flag lines that are `+` (additions/modifications). Context lines and `-` removals are out of scope for 要修正.
 
 ---
 
@@ -69,30 +87,44 @@ git diff $(git merge-base HEAD <target-branch>) --name-only
 
 Apply the **commit-check rules** from `.claude/skills/commit-check/SKILL.md` to all commits.
 
-Apply the **convention-check rules** (Rules 1–6) from `.claude/skills/convention-check/SKILL.md` to all changed files. Skip generated files as defined in that skill.
+Apply the **convention-check rules** (Rules 1–8) from `.claude/skills/convention-check/SKILL.md` to all changed files. Read full file content for context. Skip generated files as defined in that skill.
 
-Check all rules simultaneously against the diff. For each violation record:
-- File path and line number
+**If the user provided a design document or spec:** also apply `.claude/skills/pre-pr-review/design-review-checklist.md` to check whether the implementation matches the spec.
+
+For each violation record:
+- File path and line number as a markdown link: `[path:line](path#Lline)`
 - The offending snippet (one line)
 - A concrete fix suggestion (not "rename this" — say exactly what to change)
 
-**Only flag lines the diff adds or modifies.** If a nearby unchanged line is egregious and the author could reasonably fix it in the same PR, mention it in 検討.
+**Only flag lines the diff adds or modifies for 要修正.** If a nearby unchanged line has an issue, it may appear in 検討.
 
 ---
 
-## Step 4 — Flutter verification
+## Step 4 — Test and Flutter verification
 
-Run each command and record the result:
+### 4a — Targeted test run
+
+Before running full checks, identify the test files corresponding to each changed file and run only those:
+
+```bash
+# Example: lib/foo/bar.dart changed → run test/foo/bar_test.dart
+flutter test test/foo/bar_test.dart test/baz/qux_test.dart
+```
+
+Then read the content of each identified `*_test.dart` and verify:
+- Existing tests still align with the changed behavior
+- New logic added in `+` lines is covered by tests
+- No test references a symbol that was renamed or deleted
+
+If no corresponding test file exists, note it in the report.
+
+### 4b — Flutter verification
 
 ```bash
 flutter analyze
 
-flutter test
-
 flutter build ios --simulator --no-codesign
 ```
-
-If `flutter test` has prerequisites or takes too long, note it and skip — document in the report.
 
 ---
 
@@ -125,8 +157,8 @@ mkdir -p .claude/output
 
 ## Priority levels
 
-- **要修正 / Cần sửa** — clear, unambiguous violations: wrong casing, prohibited abbreviation, dead code, WHAT comment, malformed commit message, missing required documentation
-- **検討 / Xem xét** — judgment calls: borderline abbreviations (`auth`, `config`), names that may be valid given domain knowledge, optional documentation candidates
+- **要修正 / Cần sửa** — clear, unambiguous violations in `+` lines: wrong casing, prohibited abbreviation, dead code, malformed commit message, missing required documentation, spec deviation
+- **検討 / Xem xét** — judgment calls, borderline cases, or issues found in existing (non-`+`) code: borderline abbreviations (`auth`, `config`), names that may be valid given domain knowledge, optional documentation candidates
 
 When in doubt, prefer 検討 over 要修正. The author knows the codebase.
 
@@ -148,16 +180,20 @@ When in doubt, prefer 検討 over 要修正. The author knows the codebase.
 | 要修正 | N    |
 | 検討   | N    |
 
+## 変更内容サマリ
+
+<このPRで何が変わったかを2–3行で記述>
+
 ## 要修正
 
-- [ ] **`<file>:<line>`** — [<カテゴリ>]
+- [ ] **[`<file>:<line>`](<file>#L<line>)** — [<カテゴリ>]
   - <説明と修正方法>
 - [ ] **`commit <hash>`** — [コミット]
   - <説明と修正提案>
 
 ## 検討
 
-- [ ] **`<file>:<line>`** — [<カテゴリ>]
+- [ ] **[`<file>:<line>`](<file>#L<line>)** — [<カテゴリ>]
   - <説明>
 
 ## 問題なし
@@ -166,12 +202,17 @@ When in doubt, prefer 検討 over 要修正. The author knows the codebase.
 
 ## 検証
 
+- [ ] 対応テスト → OK / NG / 対応テストなし (<テストファイル名>)
 - [ ] flutter analyze → OK / NG / 未実行
-- [ ] flutter test → OK / NG / 未実行 (<理由>)
 - [ ] flutter build ios --simulator → OK / NG / 未実行
+
+## 結論
+
+- **マージ可否:** OK / NG
+- **手動テスト推奨:** <確認すべき画面・操作（任意）>
 ```
 
-カテゴリ: `命名` `コメント` `略語` `識別子` `コミット` `テスト` `ドキュメント` `ブランチ名` `改行`
+カテゴリ: `命名` `コメント` `略語` `識別子` `コミット` `テスト` `ドキュメント` `ブランチ名` `改行` `ロジック` `UI状態` `仕様`
 
 ---
 
@@ -189,16 +230,20 @@ When in doubt, prefer 検討 over 要修正. The author knows the codebase.
 | Cần sửa | N      |
 | Xem xét | N      |
 
+## Tóm tắt thay đổi
+
+<Mô tả 2–3 dòng về những gì thay đổi trong PR này>
+
 ## Cần sửa
 
-- [ ] **`<file>:<line>`** — [<category>]
+- [ ] **[`<file>:<line>`](<file>#L<line>)** — [<category>]
   - <Mô tả và cách sửa>
 - [ ] **`commit <hash>`** — [Commit]
   - <Mô tả và đề xuất sửa>
 
 ## Xem xét
 
-- [ ] **`<file>:<line>`** — [<category>]
+- [ ] **[`<file>:<line>`](<file>#L<line>)** — [<category>]
   - <Mô tả>
 
 ## Không có vấn đề
@@ -207,22 +252,29 @@ When in doubt, prefer 検討 over 要修正. The author knows the codebase.
 
 ## Kiểm tra
 
+- [ ] Test tương ứng → OK / NG / Không có test (<tên file test>)
 - [ ] flutter analyze → OK / NG / Chưa chạy
-- [ ] flutter test → OK / NG / Chưa chạy (<lý do>)
 - [ ] flutter build ios --simulator → OK / NG / Chưa chạy
+
+## Kết luận
+
+- **Có thể merge:** Được / Chưa được
+- **Cần test thủ công:** <màn hình / thao tác cần kiểm tra (nếu có)>
 ```
 
-Category labels: `Đặt tên` `Comment` `Viết tắt` `Định danh` `Commit` `Tài liệu` `Tên nhánh` `Cuối file`
+Category labels: `Đặt tên` `Comment` `Viết tắt` `Định danh` `Commit` `Tài liệu` `Tên nhánh` `Cuối file` `Logic` `UI State` `Thiết kế`
 
 ---
 
 ## What to avoid
 
-- **Don't nitpick unchanged code.** Only review what the diff adds or modifies.
+- **Don't flag non-`+` lines as 要修正** — existing code issues are 検討 at most.
+- **Don't nitpick unchanged code.** Only review what the diff adds or modifies for 要修正.
 - **Don't add unlisted rules.** No line-length, import-order, or style preferences beyond the defined rules.
 - **Don't be dogmatic on judgment calls.** Use 検討 for borderline cases.
 - **Don't restate the rule list.** Focus on findings — a short category label is enough.
 - **Don't mention AI, Claude, or automation** anywhere in the report output.
+- **Don't grep the whole project** — only analyze changed files.
 
 ---
 

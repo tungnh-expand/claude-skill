@@ -5,7 +5,7 @@ description: Audits Dart/Flutter code changes against the team's coding conventi
 
 # Convention Check (Flutter/Dart — Code)
 
-Audits code changes against the team's six Dart coding conventions and produces a prioritized, actionable report.
+Audits code changes against the team's eight Dart coding conventions and produces a prioritized, actionable report.
 
 > For commit message checks, use `/commit-check` instead.
 
@@ -18,7 +18,7 @@ Audits code changes against the team's six Dart coding conventions and produces 
 - If the user provided a base branch or PR number, use it.
 - Otherwise ask: *"What is the base branch? (e.g., main, develop)"*
 
-### Step 2 — Get the full diff
+### Step 2 — Get the full diff and read changed files
 
 ```bash
 # List changed files (for display only)
@@ -28,9 +28,11 @@ git diff $(git merge-base HEAD <base-branch>) --name-only
 git diff $(git merge-base HEAD <base-branch>)
 ```
 
-Analyze **all** changed files. Skip generated files automatically (see below) — do not ask the user to choose.
+Then **read the full content of every changed file** — not just the diff hunks. This provides context to detect issues that are not visible from the diff alone.
 
-Only flag lines the diff **adds or modifies** (lines starting with `+`). Context lines and removed lines are out of scope.
+Do not grep the whole project. Do not check `ios/` or `android/` directories unless the user explicitly requests it.
+
+Skip generated files automatically (see below) — do not ask the user to choose.
 
 ## Files to ignore (auto-generated)
 
@@ -42,9 +44,20 @@ If the diff is dominated by generated files, mention this and focus on the hand-
 
 ---
 
-## The six rules
+## Reading scope — flagging rules by line type
 
-Evaluate all six rules. Collect **all** violations before writing the report.
+| Line type | Eligible for |
+|---|---|
+| `+` lines (added or modified in this PR) | **要修正** or **検討** |
+| Non-`+` lines (existing code, read for context) | **検討** only — never **要修正** |
+
+Only raise issues on existing code when they are directly relevant to understanding or validating the change.
+
+---
+
+## The eight rules
+
+Evaluate all eight rules. Collect **all** violations before writing the report.
 
 ---
 
@@ -72,20 +85,24 @@ Key checks:
 
 ---
 
-### Rule 2 — Remove unnecessary commented-out code
+### Rule 2 — Remove dead code
 
-**Flag:** commented-out executable code that serves no purpose.
-- `// final oldResult = legacyCompute(x);`
-- Large `/* … widget tree … */` blocks left after a refactor.
+**Flag:**
+- Commented-out executable code that serves no purpose
+  - `// final oldResult = legacyCompute(x);`
+  - Large `/* … widget tree … */` blocks left after a refactor
+- Unused `import` statements
+- Debug `print()` calls left in production code
+- Leftover `// TODO` without an owner name or ticket reference
 
 **Don't flag:**
-- `// TODO(name): explanation`
+- `// TODO(name): explanation` — has an owner, valid
 - `// reason why this code exists`
 - `///` dartdoc comments
 - License headers
 - `// ignore: <lint_rule>` directives
 
-Heuristic: removing the comment markers produces syntactically valid Dart of the same shape → it's dead code.
+Heuristic for commented-out code: removing the comment markers produces syntactically valid Dart of the same shape → it is dead code.
 
 ---
 
@@ -237,16 +254,63 @@ This naturally covers two cases:
 
 ---
 
+### Rule 7 — Spec / logic consistency
+
+Check that the logic is complete and handles all expected cases. Apply to both `+` lines and surrounding context read from the full file.
+
+**Flag:**
+
+- **Incomplete `switch` / `if-else`:** a `switch` on an enum with no `default` and missing cases; an `if` that handles the success path but ignores the failure path entirely
+- **Unhandled `null` / empty:** a value that may be `null` used without null check; a `List` iterated without checking `isEmpty`; optional chaining (`?.`) used but the `null` case produces no visible fallback in the UI
+- **Missing edge cases:** `0`, negative numbers, empty strings, extremely large values — when the domain makes these plausible inputs
+- **Ambiguous fallback order:** when multiple boolean states can be true simultaneously (e.g., `isLoading && hasError`), flag if the priority order is unclear or undocumented
+
+**Don't flag:**
+- Hypothetical edge cases with no evidence they can occur given the code's callers
+- Cases already guaranteed by the framework (e.g., `AsyncValue.when` in Riverpod covers loading / data / error exhaustively)
+
+**Severity:**
+- `+` lines with a clearly reachable gap → **要修正**
+- Existing (non-`+`) code or uncertain gaps → **検討**
+
+---
+
+### Rule 8 — UI state coverage
+
+Check that every widget or screen that fetches data handles all four display states in code: **loading**, **success/data**, **empty**, and **error**.
+
+This is a static code check — verify by reading the widget's `build` method and state logic, not by running the app.
+
+**Flag:**
+
+- **Missing state branch:** a widget uses `AsyncValue` / `FutureBuilder` / manual `isLoading` flag but has no visible handling for one of the four states
+  - `AsyncValue.when` with no `error:` or no `loading:` parameter
+  - `if (isLoading) Spinner()` with no `else` → success renders on top of loading
+  - Data displayed with no empty-list check → empty `ListView` shows nothing with no feedback
+- **Conflicting states:** `isLoading && hasError` both true with no priority — the UI renders the wrong thing
+- **Stuck loading:** an async operation sets `isLoading = true` but only clears it on success, not on error → infinite spinner on failure
+
+**Don't flag:**
+- Cases where the framework guarantees exhaustive handling (e.g., `AsyncValue.when` with all three named parameters present)
+- Loading shimmer or skeleton screens intentionally shown during transitions
+- Flicker, animation timing, or back-navigation behavior — those require runtime observation and cannot be verified statically
+
+**Severity:**
+- Missing state branch in `+` lines → **要修正**
+- Ambiguous or hard-to-reach state gap in existing code → **検討**
+
+---
+
 ## Severity
 
 Two levels — consistent with `pre-pr-review`:
 
 | Level | Examples |
 |---|---|
-| **要修正 (Must fix)** | Wrong casing, PascalCase file name, dead commented-out code, `HTTPClient`-style acronym, undocumented public class/service/utility in `lib/services/` or `lib/utils/`, missing EOF newline (`\ No newline at end of file`) |
-| **検討 (Consider)** | Borderline abbreviations (`auth`, `config`, `ctx`), names that could be improved, missing doc on a screen-specific non-obvious method, doc comment that restates the name |
+| **要修正 (Must fix)** | Wrong casing, PascalCase file name, dead commented-out code, unused import, debug `print`, `HTTPClient`-style acronym, undocumented public class/service/utility in shared zone, missing EOF newline, unreachable switch branch in `+` lines, missing UI state branch in `+` lines |
+| **検討 (Consider)** | Borderline abbreviations (`auth`, `config`, `ctx`), names that could be improved, missing doc on a screen-specific non-obvious method, doc that restates the name, logic/UI state gaps in existing (non-`+`) code |
 
-When in doubt, prefer **検討** over **要修正**.
+When in doubt, prefer **検討** over **要修正**. Non-`+` line issues are always **検討** at most.
 
 ---
 
@@ -261,12 +325,13 @@ When in doubt, prefer **検討** over **要修正**.
 
 ## 要修正 (Must fix)
 
-- **`lib/services/AuthService.dart`** — Rule 1 (file naming). Rename to `auth_service.dart`.
-- **`lib/services/auth_service.dart:12`** — Rule 1 (class naming). `class authService` → `class AuthService`.
+- **[`lib/services/auth_service.dart:12`](lib/services/auth_service.dart#L12)** — Rule 1 (class naming). `class authService` → `class AuthService`.
+- **[`lib/services/auth_service.dart:34`](lib/services/auth_service.dart#L34)** — Rule 2 (dead code). Unused import `package:flutter/cupertino.dart`.
 
 ## 検討 (Consider)
 
-- **`lib/screens/login/login_controller.dart:8`** — Rule 3 (meaningful names). `final data = await fetchProfile()` → `userProfile`.
+- **[`lib/screens/login/login_controller.dart:8`](lib/screens/login/login_controller.dart#L8)** — Rule 3 (meaningful names). `final data = await fetchProfile()` → `userProfile`.
+- **[`lib/services/auth_service.dart:58`](lib/services/auth_service.dart#L58)** — Rule 7 (spec/logic). Existing code: `switch` on `AuthStatus` has no `default` — consider adding a fallback case.
 
 ## ✓ Clean rules
 
@@ -277,9 +342,10 @@ If there are zero violations, say so plainly.
 
 ## What to avoid
 
-- **Don't flag unchanged context lines** — only `+` lines in the diff.
+- **Don't flag non-`+` lines as 要修正** — existing code issues are 検討 at most.
 - **Don't add rules the team didn't ask for** — no `dart format`, no `prefer_const_constructors`, no import-order preferences.
 - **Don't review generated files.**
 - **Don't be dogmatic** — use 検討 for `auth`, `config`, `ctx`, `ref`.
 - **Don't restate the full rule text** — a short reference like "Rule 4 (abbreviations)" is enough.
 - **Don't reformat code** — show short snippets to locate the issue only.
+- **Don't grep the whole project** — only analyze files present in the diff.
