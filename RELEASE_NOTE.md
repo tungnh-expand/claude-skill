@@ -1,3 +1,33 @@
+# Release Note — v1.4.0
+
+**Ngày phát hành:** 2026-06-29
+
+## Tổng quan
+
+Thêm 2 check mới vào `convention-check` dựa trên comment review: tên biến không được bắt đầu bằng động từ, và JSDoc phải cập nhật khi logic public API thay đổi.
+
+---
+
+## Thay đổi
+
+### `/convention-check` — Rule 1: tên biến không bắt đầu bằng động từ
+
+- **Check mới:** tên biến và parameter phải là danh từ hoặc tính từ — không được bắt đầu bằng động từ
+- `final fetchUser = ...` → `final user`; `final calculateTotal = ...` → `final total`
+- Boolean `isLoading`, `hasError`, `canSubmit` vẫn hợp lệ (tính từ)
+- Method/function vẫn nên dùng động từ: `fetchUser()`, `calculateTotal()`
+
+### `/convention-check` — Rule 5: JSDoc phải cập nhật khi logic thay đổi
+
+- **Check mới:** khi diff thay đổi logic của public method đã có `///`, doc phải phản ánh hành vi mới — severity **要修正**
+- Exception mới → thêm dòng `/// Throws`
+- Parameter thêm/xóa/đổi nghĩa → cập nhật mô tả signature
+- Return contract thay đổi → cập nhật mô tả contract
+- Refactor nội bộ không đổi behavior → không flag
+- Chỉ áp dụng cho shared zone
+
+---
+
 # Release Note — v1.3.0
 
 **Ngày phát hành:** 2026-06-19

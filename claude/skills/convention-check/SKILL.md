@@ -65,6 +65,10 @@ Key checks:
 - **Acronyms:** `HttpClient`, `parseJsonResponse`, `userId` — flag `HTTPClient`, `parseJSONResponse`, `userID`.
 - **File names:** a file named `LoginScreen.dart` is wrong even if the class inside is correct → `login_screen.dart`.
 - **Persistence layer:** SQLite/Drift/Isar/Hive table/collection names must be `snake_case`.
+- **Variable/parameter names must be nouns or adjectives — never start with a verb:**
+  - `final fetchUser = ...` → `final user`; `final calculateTotal = ...` → `final total`
+  - Boolean predicates starting with `is`, `has`, `can`, `should` are fine: `isLoading`, `hasError`, `canSubmit`
+  - Methods and functions may (and should) start with verbs: `fetchUser()`, `calculateTotal()`
 
 ---
 
@@ -178,8 +182,17 @@ If **any** signal is missing → not obvious → proceed to Step 3.
 | **要修正** | Public class / mixin / extension / enum / typedef in shared zone with no `///` |
 | **要修正** | Non-obvious public method in shared zone with no `///` |
 | **要修正** | Top-level Riverpod provider in `lib/providers/` with no `///` (providers inside `lib/screens/` → skip) |
+| **要修正** | Existing `///` on a public method whose **logic changed** — new/removed `throws`, changed return contract, added/removed parameters — and the doc no longer reflects the new behavior |
 | **検討** | Non-obvious public method in `lib/screens/` with no `///` |
 | **検討** | Doc comment that just restates the name (`/// Gets the user.` on `getUser()`) |
+
+**Analyzing logic changes in existing docs (applies to shared zone only):**
+
+When the diff modifies a public method that already has `///`, compare the existing doc against the new code:
+- New exception added → doc must list it under a `/// Throws` line
+- Parameter added, removed, or semantically changed → doc must reflect the new signature
+- Return contract changed (e.g., now returns `null` on a new condition) → doc must describe the new contract
+- Internal restructuring with no behavioral change → no flag needed
 
 **Example:**
 
