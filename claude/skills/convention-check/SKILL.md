@@ -147,7 +147,9 @@ APNs, ref (Riverpod Ref/WidgetRef only)
 
 **Scope**
 
-| Zone | Directories | Treatment |
+The zone restriction below applies only to **public classes, methods, and providers**. Top-level constants, typedefs, enum values, and instance fields are checked across **all** `lib/` directories regardless of zone.
+
+| Zone | Directories | Treatment (classes / methods / providers) |
 |---|---|---|
 | Shared | `lib/services/`, `lib/utils/`, `lib/extensions/`, `lib/widgets/`, `lib/core/`, `lib/foundation/`, `lib/providers/`, `lib/navigator/`, `lib/config/`, `lib/constants/`, `lib/event_bus/`, `lib/ttp/` | Full rule applies |
 | Feature | `lib/screens/` | Lighter touch — only flag if genuinely non-obvious |
@@ -160,6 +162,8 @@ APNs, ref (Riverpod Ref/WidgetRef only)
 - Widget state classes (`_FooState`) and `*State` plain data holders (e.g., `LoginState`, `SettingState`)
 - Trivial overrides: `build`, `dispose`, `toString`, `==`, `hashCode`, `createState`
 - Generated files (`*.g.dart`, `*.freezed.dart`, etc.)
+- Variables/constants where name + type + value are fully self-explanatory (`const String appName = 'MyApp'`, `const bool isDarkModeDefault = false`)
+- Public fields in plain data/model classes and state holders (`LoginState`, `UserModel`)
 
 **Step 2 — Skip if method is obviously self-explanatory (all must be true):**
 - Body is ≤ 3 lines, no `async`/`await`
@@ -183,8 +187,13 @@ If **any** signal is missing → not obvious → proceed to Step 3.
 | **要修正** | Non-obvious public method in shared zone with no `///` |
 | **要修正** | Top-level Riverpod provider in `lib/providers/` with no `///` (providers inside `lib/screens/` → skip) |
 | **要修正** | Existing `///` on a public method whose **logic changed** — new/removed `throws`, changed return contract, added/removed parameters — and the doc no longer reflects the new behavior |
+| **要修正** | Top-level `const`/`final` with a "magic" value anywhere in `lib/` — value is arbitrary or business-driven and the name alone does not explain *why* that value was chosen |
+| **要修正** | `typedef` callback/function alias with non-obvious parameters or return semantics, anywhere in `lib/`, with no `///` |
+| **要修正** | Non-obvious enum values anywhere in `lib/` with no `///` — especially when multiple values have similar names or subtle behavioral differences |
 | **検討** | Non-obvious public method in `lib/screens/` with no `///` |
 | **検討** | Doc comment that just restates the name (`/// Gets the user.` on `getUser()`) |
+| **検討** | Public `static const` anywhere in `lib/` with an arbitrary value and no `///` |
+| **検討** | Public instance field anywhere in `lib/` (not a plain data/model class) with no `///` |
 
 **Analyzing logic changes in existing docs (applies to shared zone only):**
 
@@ -215,6 +224,96 @@ final authStateProvider = StateNotifierProvider<AuthController, AuthState>(
 );
 ```
 
+**Top-level constants — magic values need a doc:**
+
+```dart
+// 要修正 — why 3? why 30 minutes? the name does not explain the choice
+const int maxRetryAttempts = 3;
+const Duration sessionTimeout = Duration(minutes: 30);
+
+// Good
+/// Maximum number of retry attempts before surfacing an error to the user.
+/// Chosen to balance UX responsiveness against server load.
+const int maxRetryAttempts = 3;
+
+/// Session is invalidated after this period of inactivity.
+/// Aligned with the backend token TTL defined in the auth service config.
+const Duration sessionTimeout = Duration(minutes: 30);
+
+// OK — skip, name + type + value are self-explanatory
+const String appName = 'MyApp';
+const bool isDarkModeDefault = false;
+```
+
+**`typedef` — non-obvious callbacks need a doc:**
+
+```dart
+// 要修正 — what is value? what is index? when is this called?
+typedef OnItemSelected<T> = void Function(T value, int index);
+
+// Good
+/// Called when an item in the list is tapped.
+/// [value] is the selected item; [index] is its position in the source list.
+typedef OnItemSelected<T> = void Function(T value, int index);
+
+// OK — skip, too simple to need a doc
+typedef VoidAction = void Function();
+```
+
+**Enum values — non-obvious states need a doc:**
+
+```dart
+// 要修正 — what distinguishes refunding from failed? when does processing end?
+enum PaymentStatus {
+  pending,
+  processing,
+  completed,
+  failed,
+  refunding,
+}
+
+// Good
+enum PaymentStatus {
+  /// Order created but payment collection not yet initiated.
+  pending,
+  /// Payment is being processed by the payment gateway.
+  processing,
+  /// Payment successfully captured.
+  completed,
+  /// Payment collection failed; no funds were moved.
+  failed,
+  /// Refund initiated but not yet settled in the user's account.
+  refunding,
+}
+```
+
+**Public fields in shared zone classes — flag all, dev decides which to keep:**
+
+```dart
+// 検討 — all public fields in shared zone classes without ///
+class LoginController {
+  final AuthRepository authRepository;   // 検討
+  final bool rememberMe;                 // 検討
+  final Duration debounceDuration;       // 検討
+}
+
+// Good
+class LoginController {
+  /// Repository used to authenticate the user and persist the session.
+  final AuthRepository authRepository;
+
+  /// Whether to persist the session across app restarts.
+  final bool rememberMe;
+
+  /// Delay before triggering input validation after the user stops typing.
+  final Duration debounceDuration;
+}
+```
+
+**Skip:**
+- Private fields (leading `_`) — already in Step 1
+- All fields in plain data/model classes and state holders (`UserModel`, `LoginState`) — already in Step 1
+
 ---
 
 ### Rule 6 — No missing newline at end of file (for new or modified endings)
@@ -243,8 +342,8 @@ Two levels — consistent with `pre-pr-review`:
 
 | Level | Examples |
 |---|---|
-| **要修正 (Must fix)** | Wrong casing, PascalCase file name, dead commented-out code, `HTTPClient`-style acronym, undocumented public class/service/utility in `lib/services/` or `lib/utils/`, missing EOF newline (`\ No newline at end of file`) |
-| **検討 (Consider)** | Borderline abbreviations (`auth`, `config`, `ctx`), names that could be improved, missing doc on a screen-specific non-obvious method, doc comment that restates the name |
+| **要修正 (Must fix)** | Wrong casing, PascalCase file name, dead commented-out code, `HTTPClient`-style acronym, undocumented public class/service/utility in `lib/services/` or `lib/utils/`, missing EOF newline (`\ No newline at end of file`), top-level magic constant without `///`, non-obvious `typedef` without `///`, non-obvious enum values without `///` |
+| **検討 (Consider)** | Borderline abbreviations (`auth`, `config`, `ctx`), names that could be improved, missing doc on a screen-specific non-obvious method, doc comment that restates the name, public static const or service field without `///` |
 
 When in doubt, prefer **検討** over **要修正**.
 
