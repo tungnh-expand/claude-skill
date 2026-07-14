@@ -1,3 +1,31 @@
+# Release Note — v1.5.0
+
+**Ngày phát hành:** 2026-07-14
+
+## Tổng quan
+
+Mở rộng Rule 5 của `convention-check` từ chỉ check public method/class sang cover thêm type definition, constant, và variable declaration — bao gồm top-level constants, typedef, enum values, và public instance field trong shared zone.
+
+---
+
+## Thay đổi
+
+### `/convention-check` — Rule 5: mở rộng sang type definition và variable declaration
+
+**Các case mới được flag (chỉ áp dụng cho `+` lines trong diff):**
+
+- **Top-level `const`/`final` magic value** — 要修正 nếu thiếu `///` trong shared zone và tên không giải thích được *lý do* chọn giá trị đó (e.g., `maxRetryAttempts = 3`, `sessionTimeout = Duration(minutes: 30)`)
+- **`typedef` callback/function alias** — 要修正 nếu thiếu `///` trong shared zone và params/return không hiển nhiên
+- **Enum values** — 要修正 nếu thiếu `///` trong shared zone và các values có tên tương tự nhau hoặc có nghĩa phân biệt tinh tế
+- **Public `static const` trong shared zone class** — 検討 nếu thiếu `///` và value có tính tùy ý
+- **Public instance field trong shared zone class** — 検討 nếu thiếu `///` (flag tất cả, dev tự quyết field nào không cần doc)
+
+**Bổ sung vào Step 1 (always skip):**
+- Variable/constant mà name + type + value đã hoàn toàn tự giải thích (`const String appName = 'MyApp'`)
+- Public field trong plain data/model class và state holder (`UserModel`, `LoginState`)
+
+---
+
 # Release Note — v1.4.0
 
 **Ngày phát hành:** 2026-06-29
